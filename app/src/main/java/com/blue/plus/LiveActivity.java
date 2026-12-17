@@ -81,6 +81,8 @@ public class LiveActivity extends Activity {
     private int retryCount = 0;
     private String attemptedMimeType = null;
     private static final int MAX_RETRIES = 5;
+    private static final int LIVE_BUFFERING_RETRY_SECONDS = 30;
+    private static final int LIVE_VIDEO_FREEZE_RETRY_SECONDS = 15;
     private static com.google.android.exoplayer2.upstream.cache.SimpleCache simpleCache;
     private static synchronized com.google.android.exoplayer2.upstream.cache.SimpleCache getSimpleCache(android.content.Context context) {
         if (simpleCache == null) {
@@ -116,7 +118,7 @@ public class LiveActivity extends Activity {
                     bufferingDurationSeconds++;
                     videoFrozenSeconds = 0;
                     lastRenderedFrames = -1;
-                    if (bufferingDurationSeconds >= 4) { // Fast 4 seconds buffering watchdog for live IPTV
+                    if (bufferingDurationSeconds >= LIVE_BUFFERING_RETRY_SECONDS) {
                         bufferingDurationSeconds = 0;
                         android.util.Log.d("PlayerWatchdog", "Buffering watchdog fired, retrying...");
                         long currentPos = exoPlayer.getCurrentPosition();
@@ -129,7 +131,7 @@ public class LiveActivity extends Activity {
                         int currentRenderedFrames = counters.renderedOutputBufferCount;
                         if (lastRenderedFrames == currentRenderedFrames) {
                             videoFrozenSeconds++;
-                            if (videoFrozenSeconds >= 4) { // Fast 4 seconds frozen watchdog
+                            if (videoFrozenSeconds >= LIVE_VIDEO_FREEZE_RETRY_SECONDS) {
                                 videoFrozenSeconds = 0;
                                 lastRenderedFrames = -1;
                                 android.util.Log.d("PlayerWatchdog", "Video freeze detected (stuck at " + currentRenderedFrames + " frames), retrying...");
@@ -2520,15 +2522,15 @@ public class LiveActivity extends Activity {
 
         com.google.android.exoplayer2.upstream.DefaultBandwidthMeter bandwidthMeter = 
             new com.google.android.exoplayer2.upstream.DefaultBandwidthMeter.Builder(this)
-                .setInitialBitrateEstimate(3000000) // 3.0 Mbps initial estimate for immediate HD playback
+                .setInitialBitrateEstimate(1500000) // Start HLS selection conservatively, then adapt to measured bandwidth.
                 .build();
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                3000,  // minBufferMs: 3s buffer (ultra-fast start and prevents un-broadcast chunk waiting)
-                10000, // maxBufferMs: 10s max buffer (prevents memory exhaustion on TV boxes)
-                800,   // bufferForPlaybackMs: starts playing after 0.8s!
-                1200   // bufferForPlaybackAfterRebufferMs: recovers instantly (1.2s) after network glitch
+                10000, // Keep enough data buffered to absorb short network drops.
+                30000, // Cap the buffer to keep live latency and memory use reasonable.
+                2500,  // Avoid starting playback with only a fraction of a segment buffered.
+                5000   // Require a little more data before resuming after a stall.
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setBackBuffer(2000, false)
